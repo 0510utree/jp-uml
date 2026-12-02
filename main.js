@@ -1321,11 +1321,21 @@ function layoutFlow(nodes, edges, sames, opt, warnings, extras = []) {
   // 横へ出す矢印の行き先は、ひし形の横の頂点より外側に置く（直角1回で入れるように）。
   // ほかの矢印も入ってくるノードは動かさない
   const indegE = new Array(n).fill(0);
-  for (const e of E) indegE[e.v]++;
+  // 戻る矢印（向きを逆にして並べたもの）は数えない。ループの戻り元になっているだけのノードも外側へ動かせるように
+  for (const e of E) if (!rev[e.k]) indegE[e.v]++;
   chains.forEach((c, k) => {
     if (!c || c.rev || !edges[k].side) return;
     const d = c.ids[0]; const t = c.ids[c.ids.length - 1];
-    if (!V[t].real || indegE[t] !== 1) return;
+    if (!V[t].real) return;
+    // ほかの矢印も入ってくるノードは、真下の流れが合流してくるとき（本線の合流点）だけ動かさない
+    if (indegE[t] !== 1) {
+      const sk = chains.findIndex((c2, k2) => c2 && !c2.rev && edges[k2].straight && c2.ids[0] === d);
+      if (sk < 0) return;
+      const start = chains[sk].ids[chains[sk].ids.length - 1];
+      const seen = new Set([start]); const q = [start]; let hit = start === t;
+      while (q.length && !hit) { const x = q.shift(); for (const e of E) if (!rev[e.k] && e.u === x && !seen.has(e.v)) { if (e.v === t) { hit = true; break; } seen.add(e.v); q.push(e.v); } }
+      if (hit) return;
+    }
     const sd = Math.abs(xs[t] - xs[d]) > 1 ? Math.sign(xs[t] - xs[d]) : edges[k].side;
     const want = xs[d] + sd * (V[d].cs / 2 + 24);
     if (sd * (xs[t] - want) >= 0) return;
