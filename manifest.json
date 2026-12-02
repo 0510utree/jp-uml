@@ -1,9 +1,9 @@
 {
   "id": "jp-uml",
-  "name": "jp_uml 作図",
-  "version": "1.0.0",
+  "name": "JP UML Diagrams",
+  "version": "1.0.1",
   "minAppVersion": "1.0.0",
-  "description": "Mermaid ベースの記法で、フローチャートとシーケンス図を日本語で書きやすく描きます。",
+  "description": "Mermaid ベースの記法で、フローチャートとシーケンス図を日本語で書きやすく描きます。Draw flowcharts and sequence diagrams with a Mermaid-based syntax that is easy to write in Japanese.",
   "author": "ueda_i",
   "authorUrl": "https://github.com/0510utree",
   "isDesktopOnly": false

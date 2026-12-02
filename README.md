@@ -1,4 +1,4 @@
-# jp_uml 作図
+# JP UML Diagrams（jp_uml 作図）
 
 Obsidian のノートに ```jp_uml ブロックを書くと、その場で図になります。依存パッケージはなく、`main.js` 1ファイルで動きます。
 
@@ -19,7 +19,7 @@ Obsidian のノートに ```jp_uml ブロックを書くと、その場で図に
 
 ## インストール
 
-- **コミュニティプラグインから**：Obsidian の「設定 → コミュニティプラグイン → 閲覧」で「jp_uml」を検索してインストールし、有効にします
+- **コミュニティプラグインから**：Obsidian の「設定 → コミュニティプラグイン → 閲覧」で「JP UML Diagrams」を検索してインストールし、有効にします
 - **手動で**：[Releases](../../releases) から `main.js` `manifest.json` `styles.css` をダウンロードし、Vault の `.obsidian/plugins/jp-uml/` に置いて、コミュニティプラグインの一覧で有効にします
 
 インストールしたら、ノートに次のように書くと図になります。
