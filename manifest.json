@@ -1,0 +1,9 @@
+{
+  "id": "jp-uml",
+  "name": "jp_uml 作図",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "description": "Mermaid ベースの記法で、フローチャートとシーケンス図を日本語で書きやすく描きます。",
+  "author": "ueda_i",
+  "isDesktopOnly": false
+}

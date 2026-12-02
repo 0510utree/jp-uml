@@ -1,0 +1,40 @@
+/* jp_uml: Obsidian のテーマ色に合わせる（ダークモードでもそのまま見える） */
+.jp-uml-container {
+  --jp-uml-bg: var(--background-primary);
+  --jp-uml-node-fill: var(--background-secondary);
+  --jp-uml-node-stroke: var(--text-muted);
+  --jp-uml-text: var(--text-normal);
+  --jp-uml-edge: var(--text-muted);
+  --jp-uml-block: var(--text-faint);
+  --jp-uml-note-fill: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.14);
+  --jp-uml-note-stroke: rgba(var(--color-yellow-rgb, 224, 172, 0), 0.75);
+  --jp-uml-font: var(--font-text);
+  position: relative;
+  overflow-x: auto;
+  padding: 4px 0;
+}
+.jp-uml-container .jp-uml-tools {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.jp-uml-container .jp-uml-tools button { font-size: var(--font-ui-smaller); }
+.jp-uml-container:hover .jp-uml-tools { opacity: 0.9; }
+.jp-uml-error {
+  color: var(--text-error);
+  background: rgba(var(--color-red-rgb, 229, 72, 77), 0.08);
+  border-left: 3px solid var(--text-error);
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  font-size: var(--font-ui-small);
+}
+.jp-uml-warn {
+  color: var(--text-warning);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  margin-top: 4px;
+}
