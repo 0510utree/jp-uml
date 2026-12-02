@@ -1,5 +1,50 @@
 # JP UML Diagrams（jp_uml 作図）
 
+**English** | [日本語](#日本語)
+
+## English
+
+Draw flowcharts and sequence diagrams in your notes with a ```` ```jp_uml ```` code block. The syntax is based on Mermaid, with extensions that make it easy to write in Japanese. No dependencies: the plugin is a single `main.js`.
+
+### Features
+
+- **Flowcharts** (`flowchart TD` / `フロー 縦`) and **sequence diagrams** (`sequenceDiagram` / `シーケンス`). Most Mermaid flowchart syntax works: all v11 node shapes, subgraphs, `classDef` / `style` / `linkStyle`, Markdown strings, icons, click links, edge animation, themes and the hand-drawn look.
+- **Unified arrow meanings**: an arrow means the same thing in every diagram type (for example `-->` is a solid arrow in sequence diagrams too).
+- **Clean layout**: all lines are right-angled by default. Decision branches leave the diamond straight down and from the side, merging lines join the main line, and loops go around the outside. Decision branches without labels get "はい / いいえ" (yes / no) automatically.
+- **Subgraph directions always apply**, even when nodes inside connect to the outside, and nesting works (tested up to five levels).
+- **Japanese-friendly writing**: Japanese keywords (`フロー 横`, `シーケンス`, `向き 横`), color names (`赤: A B C`, `濃い青`, `薄い緑`), short participant aliases (`U=利用者`), groups written with braces (`受付 横 { 電話 --> メモ }`), and line wrapping that respects Japanese punctuation.
+- **Theme-aware**: follows the Obsidian light / dark theme.
+- **Export**: each diagram has buttons to save it as an SVG file next to the note, or to copy the SVG to the clipboard.
+
+### Example
+
+````
+```jp_uml
+flowchart TD
+  A[Request] --> B{Approved?}
+  B --> C[Done]
+  B --> D[Send back]
+  red: D
+```
+````
+
+### Installation
+
+- **From Community plugins**: open *Settings → Community plugins → Browse*, search for "JP UML Diagrams", install it and enable it.
+- **Manually**: download `main.js`, `manifest.json` and `styles.css` from [Releases](../../releases), put them in `.obsidian/plugins/jp-uml/` in your vault, and enable the plugin.
+
+### Privacy and permissions
+
+- The plugin makes no network requests. Images you reference with `img:` in a diagram are loaded by Obsidian like any other image.
+- It writes to the clipboard only when you click **SVGをコピー** (Copy SVG), and it creates or overwrites a file only when you click **SVGで保存** (Save SVG). The file is saved in the same folder as the note.
+- JavaScript callbacks in `click` statements are never executed.
+
+The full syntax guide below is in Japanese.
+
+---
+
+## 日本語
+
 Obsidian のノートに ```jp_uml ブロックを書くと、その場で図になります。依存パッケージはなく、`main.js` 1ファイルで動きます。
 
 **記法は Mermaid がベースです。** Mermaid の `flowchart` と `sequenceDiagram` の書き方がほぼそのまま使えます。そのうえで、次の点を変えたり足したりしています。
