@@ -14,7 +14,7 @@
 let obsidian = null;
 try { obsidian = require('obsidian'); } catch (_) { /* Node から使うとき */ }
 
-const VERSION = '1.0.4';
+const VERSION = '1.1.0';
 const FS = 14;                   // 文字サイズ(px)
 const LH = Math.round(FS * 1.4); // 行の高さ
 
@@ -504,8 +504,14 @@ function parse(src) {
     braceGroups(lines, h);
     return Object.assign(parseFlow(lines, h, dir, fm, warnings), { view: fm.view });
   }
+  if (CLASS_WORDS.includes(word)) {
+    const dir = dirWord ? ownKey(DIRS, dirWord.toLowerCase()) || ownKey(DIRS, dirWord) : 'TB';
+    if (!dir) throw new JpUmlError(h + 1, `向き「${dirWord}」が読めません（縦 / 横、または TD / LR / BT / RL）`);
+    lines[h] = restOfHead;
+    return Object.assign(parseClass(lines, h, dir, fm, warnings), { view: fm.view });
+  }
   if (SEQ_WORDS.includes(word)) { lines[h] = restOfHead; return Object.assign(parseSeq(lines, h, fm, warnings), { view: fm.view }); }
-  throw new JpUmlError(h + 1, `最初の行には図の種類（フロー / シーケンス、または flowchart / sequenceDiagram）を書いてください（「${lines[h].trim()}」）`);
+  throw new JpUmlError(h + 1, `最初の行には図の種類（フロー / シーケンス / クラス図、または flowchart / sequenceDiagram / classDiagram）を書いてください（「${lines[h].trim()}」）`);
 }
 
 // { } で囲んだグループ（jp_uml の拡張）を subgraph … end に直す。行番号が変わらないよう、1行の中で書き換える
@@ -542,6 +548,159 @@ function braceGroups(lines, h) {
     if (one && balanced(one[1]) && /(-->|---|-\.|==|~~~|;|&|-[ox]\b)/.test(one[1])) lines[i] = `${head(m, ln)}; ${one[1].trim()}; end`;
   }
   if (depth) throw new JpUmlError(lines.length, `「グループ名 {」が ${depth} 個閉じていません（} で閉じてください）`);
+}
+
+// ================================================================ クラス図（classDiagram）
+// クラスは「名前・属性・操作」の3段の箱、関係は UML の印（白抜き三角・ひし形など）で描く。
+// 配置と線の引き方はフローチャートと同じ仕組みを使う
+
+const CLASS_WORDS = ['classDiagram', 'classDiagram-v2', 'クラス図', 'クラス'];
+const genericText = (s) => String(s).replace(/~([^~]*)~/g, '<$1>');
+// 属性・操作の1行を読む。( があれば操作。末尾（または ) の直後）の $ は静的（下線）、* は抽象（斜体）
+function parseMember(raw) {
+  let t = raw.trim(); let underline = false; let italic = false;
+  const cls = (c) => { if (c === '$') underline = true; else italic = true; };
+  let m;
+  if ((m = /^(.*\))([$*])(.*)$/.exec(t))) { cls(m[2]); t = m[1] + m[3]; }
+  if ((m = /^(.*?)\s*([$*])$/.exec(t))) { cls(m[2]); t = m[1]; }
+  const method = t.includes('(');
+  if (method) {
+    const mm = /^(.*?\))\s*(.*)$/.exec(t);
+    if (mm && mm[2]) t = `${mm[1]} : ${mm[2]}`;
+  }
+  return { text: genericText(t.trim()), underline, italic, method };
+}
+// クラスの箱の大きさと中身
+function classLayout(nd, measure) {
+  const c = nd.cls; const W = (s, k = 1) => measure(String(s)) * k;
+  const name = genericText(plainText(nd.label)) + (c.generic ? `<${genericText(c.generic)}>` : '');
+  const annot = c.annot.map((a) => `«${a}»`);
+  const abstract = c.annot.some((a) => /^abstract$/i.test(a));
+  const alh = LH * 0.85;
+  let w = W(name, 1.08);
+  for (const a of annot) w = Math.max(w, W(a, (FS - 2) / FS));
+  const sec = (list) => (list.length ? { items: list, h: list.length * LH + 10 } : null);
+  const attrs = sec(c.attrs); const methods = sec(c.methods);
+  for (const m of [...c.attrs, ...c.methods]) w = Math.max(w, W(m.text) + 4);
+  const hH = 8 + annot.length * alh + LH + 8;
+  // 属性も操作もないときは名前だけの箱。どちらかがあれば、空の段も細く描く（UML の形）
+  const any = attrs || methods;
+  const A = any ? attrs || { items: [], h: 10 } : null; const M = any ? methods || { items: [], h: 10 } : null;
+  return { w: Math.max(w + 24, 80), h: hH + (A ? A.h : 0) + (M ? M.h : 0), hH, name, annot, alh, abstract, attrs: A, methods: M };
+}
+
+function parseClass(lines, h, dir, fm, warnings) {
+  const fc = fm.cfg.class || fm.cfg.flowchart || {};
+  const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
+  const model = {
+    type: 'flow', kind: 'class', dir, title: fm.title, warnings,
+    opt: { gap: num(fc.nodeSpacing) || 48, rankGap: num(fc.rankSpacing) || 64, curve: curveOf(fc.curve || fm.cfg.curve, 0, warnings), yesNo: false },
+    nodes: new Map(), edges: [], clusters: new Map(), classDefs: {}, classAssign: [], styles: [], linkStyles: [], sames: [], links: [], metaStmts: [],
+  };
+  const ns = [];
+  const ID = '[\\p{L}\\p{N}_]+';
+  const cls = (id, ln) => {
+    let n = model.nodes.get(id);
+    if (!n) {
+      n = { id, label: id, shape: 'classbox', classes: [], cluster: ns.length ? ns[ns.length - 1] : null, declared: true, line: ln, cls: { annot: [], attrs: [], methods: [], generic: null } };
+      model.nodes.set(id, n);
+    }
+    return n;
+  };
+  const addMember = (n, text) => {
+    const t = text.trim();
+    if (!t) return;
+    let m;
+    if ((m = /^<<\s*(.+?)\s*>>$/.exec(t))) { n.cls.annot.push(m[1]); return; }
+    const mem = parseMember(t);
+    (mem.method ? n.cls.methods : n.cls.attrs).push(mem);
+  };
+  const REL = new RegExp(`^(${ID})(~[^~]*~)?\\s*(?:"([^"]*)")?\\s*(<\\||\\*|o|<|\\(\\))?(--|\\.\\.)(\\|>|\\*|o|>|\\(\\))?\\s*(?:"([^"]*)")?\\s*(${ID})(~[^~]*~)?\\s*(?::\\s*(.*))?$`, 'u');
+  const MARK = { '<|': 'tri', '|>': 'tri', '*': 'diamf', o: 'diam', '<': 'arrow', '>': 'arrow', '()': 'lolli' };
+  let block = null; let noteN = 0;
+  for (let idx = h; idx < lines.length; idx++) {
+    const ln = idx + 1;
+    const t = lines[idx].trim().replace(/;\s*$/, '');
+    if (!t) continue;
+    let m;
+    if (block) {
+      if (t === '}') { block = null; continue; }
+      if (t.endsWith('}')) { addMember(block, t.slice(0, -1)); block = null; continue; }
+      addMember(block, t); continue;
+    }
+    const word = t.split(/\s+/)[0];
+    if (word === 'direction' || word === '向き') {
+      const d = t.split(/\s+/)[1] || ''; const dd = ownKey(DIRS, d.toLowerCase()) || ownKey(DIRS, d);
+      if (!dd) throw new JpUmlError(ln, `向き「${d}」が読めません（縦 / 横、または TB / LR / BT / RL）`);
+      model.dir = dd;
+    } else if ((m = new RegExp(`^namespace\\s+(${ID}|"[^"]+")\\s*\\{?$`, 'u').exec(t))) {
+      const id = m[1].replace(/^"|"$/g, '');
+      model.clusters.set(id, { id, title: id, parent: ns[ns.length - 1] || null, classes: [], style: {}, line: ln, dir: null });
+      ns.push(id);
+    } else if (t === '}') {
+      if (!ns.length) throw new JpUmlError(ln, '対応する { がない } です');
+      ns.pop();
+    } else if ((m = new RegExp(`^class\\s+(${ID})(~[^~]*~)?(?:\\s*\\[\\s*"([^"]*)"\\s*\\])?(?::::(\\S+?))?\\s*(\\{\\s*(.*))?$`, 'u').exec(t))) {
+      const n = cls(m[1], ln);
+      if (m[2]) n.cls.generic = m[2].slice(1, -1);
+      if (m[3] != null) n.label = labelText(m[3]);
+      if (m[4]) n.classes.push(m[4]);
+      if (m[5] != null) {
+        const rest = m[6].trim();
+        if (rest.endsWith('}')) rest.slice(0, -1).split(';').forEach((x) => addMember(n, x));
+        else { if (rest) addMember(n, rest); block = n; }
+      }
+    } else if ((m = new RegExp(`^<<\\s*(.+?)\\s*>>\\s*(${ID})$`, 'u').exec(t))) {
+      cls(m[2], ln).cls.annot.push(m[1]);
+    } else if ((m = new RegExp(`^note\\s+for\\s+(${ID})\\s+"([\\s\\S]*)"$`, 'u').exec(t)) || (m = /^note\s+()"([\s\S]*)"$/.exec(t))) {
+      const id = `__note${++noteN}`;
+      model.nodes.set(id, { id, label: labelText(m[2].replace(/\\n/g, '\n')), shape: 'note', classes: [], cluster: ns.length ? ns[ns.length - 1] : null, declared: true, explicitLabel: true, line: ln });
+      if (m[1]) { cls(m[1], ln); model.edges.push({ from: id, to: m[1], line: 'dotted', head: 'none', tail: 'none', len: 1, invisible: false, label: null, id: null, classes: [], style: {}, lineNo: ln, meta: { curve: 'linear' } }); }
+    } else if ((m = REL.exec(t))) {
+      let [, a, ga, la, lm, ll, rm, lb, b, gb, text] = m;
+      const A = cls(a, ln); const B = cls(b, ln);
+      if (ga) A.cls.generic = ga.slice(1, -1);
+      if (gb) B.cls.generic = gb.slice(1, -1);
+      let tail = lm ? MARK[lm] : 'none'; let head = rm ? MARK[rm] : 'none';
+      let from = a; let to = b;
+      // 継承・集約・コンポジションの印が右側だけにあるときは、向きを入れ替えて、印の付いた側（親・全体）を上に置く
+      if (tail === 'none' && (head === 'tri' || head === 'diam' || head === 'diamf')) { [from, to, tail, head, la, lb] = [b, a, head, 'none', lb, la]; }
+      model.edges.push({ from, to, line: ll === '..' ? 'dotted' : 'normal', head, tail, len: 1, invisible: false, label: text ? labelText(text.trim()) : null, id: null, classes: [], style: {}, lineNo: ln, meta: {}, startLabel: la || null, endLabel: lb || null });
+    } else if ((m = /^cssClass\s+"([^"]+)"\s+(\S+)$/.exec(t))) {
+      model.classAssign.push({ targets: m[1].split(',').map((x) => x.trim()).filter(Boolean), cls: m[2], ln });
+    } else if ((m = new RegExp(`^(?:link|click)\\s+(${ID})\\s+(.*)$`, 'u').exec(t))) {
+      const toks = m[2].match(/"[^"]*"|\S+/g) || [];
+      const link = { id: m[1], ln }; let j = 0;
+      const quoted = (x) => x && x[0] === '"';
+      if (toks[j] === 'href') j++;
+      if (quoted(toks[j])) {
+        link.url = toks[j++].slice(1, -1);
+        if (quoted(toks[j])) link.tip = toks[j++].slice(1, -1);
+        if (/^_(blank|self|parent|top)$/.test(toks[j] || '')) link.target = toks[j];
+        if (!safeUrl(link.url)) { warnings.push(`${ln}行目: このリンク先は安全のため使えません`); delete link.url; }
+      } else warnings.push(`${ln}行目: コールバック（callback）は安全のため実行しません。リンク（link A "URL"）は使えます`);
+      model.links.push(link);
+    } else if (word === 'callback') {
+      warnings.push(`${ln}行目: コールバック（callback）は安全のため実行しません`);
+    } else if (/^(classDef|style)\b/.test(word) && parseStyleLine(t, ln, model)) {
+      // classDef / style はフローチャートと同じ
+    } else if ((m = COLOR_LINE.exec(t)) && (presetOf(m[1]) || ownKey(model.classDefs, m[1]))) {
+      parseStyleLine(t, ln, model); // 「赤: A B」
+    } else if ((m = new RegExp(`^(${ID})\\s*:\\s*(.+)$`, 'u').exec(t))) {
+      addMember(cls(m[1], ln), m[2]); // A : +int age
+    } else if ((m = new RegExp(`^(${ID})(~[^~]*~)?$`, 'u').exec(t))) {
+      const n = cls(m[1], ln); if (m[2]) n.cls.generic = m[2].slice(1, -1);
+    } else {
+      throw new JpUmlError(ln, `「${t}」が読めません（クラスは class A、関係は A <|-- B、属性は A : +int x の形で書きます）`);
+    }
+  }
+  if (block) throw new JpUmlError(lines.length, `クラス「${block.id}」の { が閉じていません（} で閉じてください）`);
+  if (ns.length) throw new JpUmlError(lines.length, `namespace「${ns[ns.length - 1]}」の { が閉じていません`);
+  for (const a of model.classAssign) for (const t of a.targets) { const n = model.nodes.get(t); if (n) n.classes.push(a.cls); else warnings.push(`${a.ln}行目: クラス「${t}」が見つかりません`); }
+  model.classAssign = [];
+  for (const st of model.styles) { const n = model.nodes.get(st.target); if (n) n.style = Object.assign(n.style || {}, st.st); else warnings.push(`${st.ln}行目: style の対象「${st.target}」が見つかりません`); }
+  model.styles = [];
+  return model;
 }
 
 // 見た目の設定（テーマ・手書き風・文字の大きさ・余白・読み上げ用の説明）
@@ -1074,6 +1233,21 @@ function norm(x, y) { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y /
 function headSvg(kind, tip, dir, color, thick) {
   if (kind === 'none') return { svg: '', trim: 0 };
   const px = -dir.y; const py = dir.x;
+  const P2 = (arr) => arr.map((p) => p.map(f1).join(',')).join(' ');
+  // クラス図の印: 白抜きの三角（継承・実現）、ひし形（集約は白抜き・コンポジションは塗り）、ロリポップ（インターフェース）
+  if (kind === 'tri') {
+    const L = 14; const W = 13; const bx = tip.x - dir.x * L; const by = tip.y - dir.y * L;
+    return { svg: `<polygon class="jp-uml-head-o" points="${P2([[bx + px * W / 2, by + py * W / 2], [tip.x, tip.y], [bx - px * W / 2, by - py * W / 2]])}"${color ? styleAttr({ stroke: color }) : ''}/>`, trim: L };
+  }
+  if (kind === 'diam' || kind === 'diamf') {
+    const L = 18; const W = 10; const mx = tip.x - dir.x * L / 2; const my = tip.y - dir.y * L / 2;
+    const pts = P2([[tip.x, tip.y], [mx + px * W / 2, my + py * W / 2], [tip.x - dir.x * L, tip.y - dir.y * L], [mx - px * W / 2, my - py * W / 2]]);
+    return { svg: `<polygon class="${kind === 'diamf' ? 'jp-uml-head' : 'jp-uml-head-o'}" points="${pts}"${color ? styleAttr(kind === 'diamf' ? { fill: color, stroke: color } : { stroke: color }) : ''}/>`, trim: L };
+  }
+  if (kind === 'lolli') {
+    const r = 6;
+    return { svg: `<circle class="jp-uml-head-o" cx="${f1(tip.x - dir.x * r)}" cy="${f1(tip.y - dir.y * r)}" r="${r}"${color ? styleAttr({ stroke: color }) : ''}/>`, trim: r * 2 };
+  }
   if (kind === 'arrow' || kind === 'open') {
     const L = thick ? 13 : 10; const W = thick ? 10 : 7.5;
     const bx = tip.x - dir.x * L; const by = tip.y - dir.y * L;
@@ -1463,6 +1637,8 @@ function nodeSize(nd, tb, opt) {
     return { w: Math.max(sw, has ? tw + 8 : 0), h: sh + (has ? 6 + tb.h : 0), sw, sh, labelTop: meta.pos === 't' };
   };
   switch (nd.shape) {
+    case 'classbox': return { w: nd.cb.w, h: nd.cb.h };
+    case 'note': return { w: Math.max(tw + 30, 60), h: Math.max(th + 20, 36) };
     case 'diamond': { const bw = tw + 16; const bh = th + 8; return { w: Math.max(bw * 1.6, 60), h: Math.max(bh * 2.6, 44) }; }
     case 'circle': { const d = Math.max(Math.hypot(tw, th) + 14, 44); return { w: d, h: d }; }
     case 'dblcircle': { const d = Math.max(Math.hypot(tw, th) + 22, 52); return { w: d, h: d }; }
@@ -1651,6 +1827,29 @@ function nodeSvg(nd, x, y, rough) {
       }
       case 'tagrect': shape = rect(0) + path(`M${F(r - 14)},${F(b)} L${F(r)},${F(b - 14)} V${F(b)} Z`, 'jp-uml-node-solid', sol); break;
       case 'text': shape = ''; break;
+      case 'classbox': {
+        // クラス図の箱: 名前（と «注釈»）、属性、操作の3段
+        const cb = nd.cb; const ts = st.text ? { text: st.text } : {};
+        shape = rect(2);
+        let yy = t + 8;
+        for (const a of cb.annot) { shape += textSvg([a], x, yy + cb.alh / 2, { ...ts, fontSize: FS - 2 }); yy += cb.alh; }
+        shape += textSvg([cb.name], x, yy + LH / 2, { ...ts, bold: true, italic: cb.abstract });
+        yy = t + cb.hH;
+        const row = (list) => {
+          if (!list) return;
+          shape += line(`M${F(l)},${F(yy)} H${F(r)}`);
+          let y2 = yy + 5;
+          for (const m of list.items) { shape += textSvg([m.text], l + 10, y2 + LH / 2, { ...ts, italic: m.italic, deco: m.underline ? 'underline' : null }, 'start'); y2 += LH; }
+          yy += list.h;
+        };
+        row(cb.attrs); row(cb.methods);
+        break;
+      }
+      case 'note': {
+        const k = 10;
+        shape = path(`M${F(l)},${F(t)} H${F(r - k)} L${F(r)},${F(t + k)} V${F(b)} H${F(l)} Z`, 'jp-uml-note', sa) + path(`M${F(r - k)},${F(t)} V${F(t + k)} H${F(r)}`, 'jp-uml-note', sa);
+        break;
+      }
       default: shape = rect(2);
     }
   }
@@ -1689,8 +1888,8 @@ function renderFlow(model, measure) {
     const nd = model.nodes.get(id);
     const style = resolveStyle(model, nd.classes, nd.style, nd.line, warnings, defaultNode);
     const hide = SMALL_SHAPES.has(nd.shape) && !nd.explicitLabel;
-    const tb = hide ? { lines: [], w: 0, h: 0 } : textBlock(nd.label, opt.wrap, measure, style.fontSize || FS);
-    const base = { ...nd, style, lines: tb.lines, cl: clusterPath(model, nd.cluster) };
+    const tb = hide || nd.shape === 'classbox' ? { lines: [], w: 0, h: 0 } : textBlock(nd.label, opt.wrap, measure, style.fontSize || FS);
+    const base = { ...nd, style, lines: tb.lines, cl: clusterPath(model, nd.cluster), cb: nd.shape === 'classbox' ? classLayout(nd, measure) : null };
     return { ...base, ...nodeSize(base, tb, opt) };
   });
   const linkOf = new Map(model.links.map((l) => [l.id, l]));
@@ -2071,6 +2270,7 @@ function renderFlow(model, measure) {
     return polyHit(itemPoly(i), inner, far) || p;
   };
   // 折れ線（直角・直線・階段）を描く。ui / vi は両端のノード（合流点のように端がノードでなければ null）
+  const endsOf = new Map(); // 矢印 → 両端の点と向き（クラス図の多重度を置くのに使う）
   const polySvg = (e, st, thick, pts, ui, vi) => {
     const n = pts.length;
     pts = pts.map((p) => ({ ...p }));
@@ -2078,6 +2278,7 @@ function renderFlow(model, measure) {
     if (vi != null) pts[n - 1] = snapEnd(vi, pts[n - 1], pts[n - 2]);
     const dEnd = norm(pts[n - 1].x - pts[n - 2].x, pts[n - 1].y - pts[n - 2].y);
     const dStart = norm(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    endsOf.set(e, { s: pts[0], sd: dStart, t: pts[n - 1], td: dEnd });
     const hEnd = headSvg(e.head, pts[n - 1], dEnd, st.stroke, thick);
     const hStart = headSvg(e.tail, pts[0], dStart, st.stroke, thick);
     const q = pts.map((p) => ({ ...p }));
@@ -2424,6 +2625,7 @@ function renderFlow(model, measure) {
         const last = segs[segs.length - 1]; const first = segs[0];
         const dEnd = tangent(last[2], last[3], last[0]);
         const dStart = tangent(first[1], first[0], first[3]);
+        endsOf.set(e, { s: first[0], sd: dStart, t: last[3], td: dEnd });
         const hEnd = headSvg(e.head, last[3], dEnd, st.stroke, thick);
         const hStart = headSvg(e.tail, first[0], dStart, st.stroke, thick);
         const sh = (p, dv, t) => ({ x: p.x - dv.x * t, y: p.y - dv.y * t });
@@ -2435,6 +2637,20 @@ function renderFlow(model, measure) {
       }
     }
     if (e.lines && lp) { labels.push(labelSvg(e.lines, e.lw, e.lh, lp, st)); grow(lp.x, lp.y, e.lw / 2, e.lh / 2); }
+  });
+
+  // クラス図の多重度（"1" "*" など）: 矢印の端のすぐ近く、線の横に置く
+  Ed.forEach((e) => {
+    const en = endsOf.get(e);
+    if (!en || (!e.startLabel && !e.endLabel)) return;
+    const put = (txt, p, d) => {
+      if (!txt) return;
+      const w = CTX.measure(txt) * (FS - 2) / FS + 6; const h = LH * 0.9;
+      const back = { x: -d.x, y: -d.y }; const side = { x: -back.y, y: back.x };
+      const q = { x: p.x + back.x * (14 + (Math.abs(back.y) > 0.5 ? h / 2 : w / 2)) + side.x * (w / 2 + 6), y: p.y + back.y * (14 + (Math.abs(back.y) > 0.5 ? h / 2 : w / 2)) + side.y * (h / 2 + 4) };
+      labels.push(textSvg([txt], q.x, q.y, { fontSize: FS - 2 })); grow(q.x, q.y, w / 2, h / 2);
+    };
+    put(e.startLabel, en.s, en.sd); put(e.endLabel, en.t, en.td);
   });
 
   // ---------------------------------------------------------------- ノード（リンク・説明つき）

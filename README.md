@@ -2,12 +2,13 @@
 
 A guide in Japanese is available in [README.ja.md](README.ja.md).
 
-Draw flowcharts and sequence diagrams in your Obsidian notes with a ```` ```jp_uml ```` code block.
+Draw flowcharts, sequence diagrams and class diagrams in your Obsidian notes with a ```` ```jp_uml ```` code block.
 The syntax is based on Mermaid, with extensions that make diagrams easy to write in Japanese.
 The plugin has no dependencies: everything runs from a single `main.js`, on desktop and mobile.
 
 ## Features
 
+- **Class diagrams.** Classes with attributes and methods, all UML relationship types, cardinality, annotations, generics, namespaces and notes, drawn with the same clean right-angled layout.
 - **Flowcharts and sequence diagrams.** Most Mermaid flowchart syntax works: all v11 node shapes, subgraphs, `classDef` / `style` / `linkStyle`, Markdown strings, icons, images, click links, edge animation, curve styles, themes and the hand-drawn look.
 - **One meaning per arrow.** An arrow means the same thing in every diagram type. For example, `-->` is a solid arrow in sequence diagrams too.
 - **Clean, right-angled layout.** All lines are right-angled by default. A decision diamond sends one branch straight down and the other out of its side; merging lines join the main line; loops go around the outside.
@@ -59,6 +60,7 @@ The first line sets the diagram type.
 | `flowchart BT` | Flowchart, bottom to top |
 | `flowchart RL` | Flowchart, right to left |
 | `sequenceDiagram` | Sequence diagram |
+| `classDiagram` (add `direction LR` for left to right) | Class diagram |
 
 Each keyword also has a Japanese equivalent; see [README.ja.md](README.ja.md).
 
@@ -163,6 +165,46 @@ Mermaid styling also works: `classDef`, `class`, `A:::name`, `style`, `linkStyle
 - **Blocks:** `loop`, `alt` / `else`, `opt`, `par` / `and`, `critical` / `option`, `break`, `rect rgb(200, 230, 255)`, `box`. Each one ends with `end`.
 - **Colors:** coloring a participant (`red: A`) also colors its lifeline. Use `blue: lifeline` to color every lifeline at once.
 
+### Class diagrams
+
+````
+```jp_uml
+classDiagram
+  Animal <|-- Duck
+  Animal <|-- Fish
+  Animal : +int age
+  Animal : +isMammal() bool
+  class Duck {
+    +String beakColor
+    +swim()
+  }
+  Customer "1" --> "*" Ticket : buys
+```
+````
+
+- **Classes:** `class Name`, `class Name { members }`, or `Name : member`. Generics use tildes: `class Square~Shape~`, `List~int~`. A display label: `class A["Label"]`.
+- **Members:** a member with `(` is a method; anything else is an attribute. Visibility `+` `-` `#` `~` is shown as written. A trailing `$` means static (underlined), `*` means abstract (italic). A return type goes after the parentheses: `getPoints() List~int~`.
+- **Annotations:** `<<interface>>` inside the class block, or `<<interface>> Name` on its own line. `<<abstract>>` also shows the class name in italics.
+- **Relationships:**
+
+| Syntax | Meaning |
+|---|---|
+| `A <\|-- B` | Inheritance (B extends A) |
+| `A *-- B` | Composition |
+| `A o-- B` | Aggregation |
+| `A <-- B` | Association |
+| `A -- B` | Link (solid) |
+| `A <.. B` | Dependency |
+| `A <\|.. B` | Realization |
+| `A .. B` | Link (dashed) |
+| `A ()-- B` | Lollipop interface |
+
+  The markers can also be on the right (`B --|> A`), and both ends can have one. When a triangle or a diamond is only on the right, the diagram is flipped so the parent or the whole is drawn on top.
+- **Labels and cardinality:** `A "1" --> "*" B : label`.
+- **Namespaces:** `namespace Name { class A ... }`.
+- **Notes:** `note for A "text"` or `note "text"`. Use `\n` for a line break.
+- **Styles:** color lines (`red: A`), `classDef`, `style`, `cssClass "A,B" name`, `class A:::name`. Links: `link A "url"` or `click A href "url"`.
+
 ### Configuration
 
 Use YAML front matter or `%%{init: {...}}%%`, as in Mermaid:
@@ -205,7 +247,7 @@ When the syntax is wrong, the diagram is replaced by a message saying which line
 
 ## Not supported
 
-- Diagram types other than flowcharts and sequence diagrams (use ```` ```mermaid ```` for those)
+- Diagram types other than flowcharts, sequence diagrams and class diagrams (use ```` ```mermaid ```` for those)
 - The `elk` layout engine
 - `destroy` in sequence diagrams
 
