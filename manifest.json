@@ -1,7 +1,7 @@
 {
   "id": "jp-uml",
   "name": "JP UML Diagrams",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "minAppVersion": "1.0.0",
   "description": "Mermaid ベースの記法で、フローチャートとシーケンス図を日本語で書きやすく描きます。Draw flowcharts and sequence diagrams with a Mermaid-based syntax that is easy to write in Japanese.",
   "author": "ueda_i",
