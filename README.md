@@ -2,12 +2,14 @@
 
 A guide in Japanese is available in [README.ja.md](README.ja.md).
 
-Draw flowcharts, sequence diagrams, class diagrams and file trees in your Obsidian notes with a ```` ```jp_uml ```` code block.
+Draw flowcharts, sequence diagrams, class diagrams, state diagrams, ER diagrams, file trees, mind maps and Gantt charts in your Obsidian notes with a ```` ```jp_uml ```` code block.
 The syntax is based on Mermaid, with extensions that make diagrams easy to write in Japanese.
 The plugin has no dependencies: everything runs from a single `main.js`, on desktop and mobile.
 
 ## Features
 
+- **More diagram types.** State diagrams (`stateDiagram`), ER diagrams (`erDiagram`) with crow's foot notation, mind maps (`mindmap`) with colored branches on both sides, and Gantt charts (`gantt`) with weekends, milestones and a today line. The syntax follows Mermaid.
+- **Templates and Mermaid conversion.** Insert a starter diagram with a command, or convert ```` ```mermaid ```` blocks in a note to ```` ```jp_uml ```` (the sequence diagram arrows whose meaning differs are rewritten).
 - **File trees.** Draw a folder and file structure from an indented list, or paste the output of the `tree` command as is. Folders and files get icons, comments line up in a column, and you can color items by name, by extension or by kind.
 - **Class diagrams.** Classes with attributes and methods, all UML relationship types, cardinality, annotations, generics, namespaces and notes, drawn with the same clean right-angled layout.
 - **Flowcharts and sequence diagrams.** Most Mermaid flowchart syntax works: all v11 node shapes, subgraphs, `classDef` / `style` / `linkStyle`, Markdown strings, icons, images, click links, edge animation, curve styles, themes and the hand-drawn look.
@@ -64,6 +66,10 @@ The first line sets the diagram type.
 | `sequenceDiagram` | Sequence diagram |
 | `classDiagram` (add `direction LR` for left to right) | Class diagram |
 | `tree` | File tree (folder structure) |
+| `stateDiagram` / `stateDiagram-v2` | State diagram |
+| `erDiagram` | ER diagram |
+| `mindmap` | Mind map |
+| `gantt` | Gantt chart |
 
 Each keyword also has a Japanese equivalent; see [README.ja.md](README.ja.md).
 
