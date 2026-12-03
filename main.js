@@ -14,7 +14,7 @@
 let obsidian = null;
 try { obsidian = require('obsidian'); } catch (_) { /* Node から使うとき */ }
 
-const VERSION = '1.1.2';
+const VERSION = '1.2.0';
 const FS = 14;                   // 文字サイズ(px)
 const LH = Math.round(FS * 1.4); // 行の高さ
 
@@ -743,6 +743,10 @@ function viewOf(cfg, acc, warnings) {
 
 // シーケンス図で、全部の縦線（生存線）をまとめて指す名前
 const LIFE_WORDS = ['縦線', '生存線', 'ライフライン', 'lifeline', 'lifelines'];
+// シーケンス図で、全部の囲み（alt・loop などの枠）をまとめて指す名前
+const BLOCK_WORDS = ['枠', '囲み', 'ブロック', 'block', 'blocks'];
+// メモの見出し（# の数）ごとの色:「赤: #」「青: ##」
+const HEAD_COLOR_LINE = /^([\p{L}\p{N}_-]+)\s*[:：]\s*(#{1,6})$/u;
 // 「赤: A B C」のように、色（またはクラス名）ごとにまとめて書く行
 const COLOR_LINE = /^(?!(?:title|accTitle|accDescr)\s*[:：])([\p{L}\p{N}_-]+)\s*[:：]\s*([\p{L}\p{N}_.\-\s,、，]+)$/u;
 // クラス・style の割り当て（両方の図で共通）
@@ -1107,7 +1111,7 @@ const CSS_COLORS = new Set(('aqua black blue fuchsia gray grey green lime maroon
 const ALIAS_ONE = /([\p{L}\p{N}_.-]+)\s*[=＝](?![=>])\s*(?:"([^"]*)"|([^\s"=＝,、]+))/gu;
 const ALIAS_LINE = /^(?:[\p{L}\p{N}_.-]+\s*[=＝](?![=>])\s*(?:"[^"]*"|[^\s"=＝,、]+)[\s,、]*)+$/u;
 function parseSeq(lines, h, fm, warnings) {
-  const model = { type: 'seq', title: fm.title, warnings, parts: new Map(), events: [], number: false, boxes: [], classDefs: {}, classAssign: [], styles: [] };
+  const model = { type: 'seq', title: fm.title, warnings, parts: new Map(), events: [], number: false, boxes: [], classDefs: {}, classAssign: [], styles: [], headClasses: {} };
   const stack = [];
   let curBox = null;
   const touch = (id, ln) => {
@@ -1167,10 +1171,17 @@ function parseSeq(lines, h, fm, warnings) {
       let text = m[3]; const classes = [];
       const cm = /\s*:::([\p{L}\p{N}_-]+)\s*$/u.exec(text);
       if (cm) { classes.push(cm[1]); text = text.slice(0, cm.index); }
-      model.events.push({ type: 'note', pos: m[1].toLowerCase().split(' ')[0], who, text: labelText(text), classes, line: ln });
+      // 行頭の # は見出し（Markdown と同じ。# の数が見出しの大きさ）
+      const nlines = labelText(text).split('\n'); const levels = [];
+      const body = nlines.map((l) => { const hm = /^\s*(#{1,6})\s+(.*)$/.exec(l); levels.push(hm ? hm[1].length : 0); return hm ? hm[2] : l; });
+      model.events.push({ type: 'note', pos: m[1].toLowerCase().split(' ')[0], who, text: body.join('\n'), levels, classes, line: ln });
     } else if (BLOCK_START.includes(word)) {
       stack.push({ type: 'block', kind: word });
-      model.events.push({ type: 'start', kind: word, text: word === 'rect' ? '' : labelText(rest), color: word === 'rect' ? colorValue(rest || 'gray', 'fill', ln) : null, line: ln });
+      // 行末の :::赤 で、その囲みの枠に色を付ける（jp_uml の拡張）
+      let brest = rest; const bclasses = [];
+      const bm = word === 'rect' ? null : /\s*:::([\p{L}\p{N}_-]+)\s*$/u.exec(brest);
+      if (bm) { bclasses.push(bm[1]); brest = brest.slice(0, bm.index); }
+      model.events.push({ type: 'start', kind: word, text: word === 'rect' ? '' : labelText(brest), classes: bclasses, color: word === 'rect' ? colorValue(rest || 'gray', 'fill', ln) : null, line: ln });
     } else if (ownKey(BLOCK_ELSE, word)) {
       const top = stack[stack.length - 1];
       if (!top || top.kind !== BLOCK_ELSE[word]) throw new JpUmlError(ln, `${word} は ${BLOCK_ELSE[word]} の中でだけ使えます`);
@@ -1178,6 +1189,9 @@ function parseSeq(lines, h, fm, warnings) {
     } else if (ALIAS_LINE.test(t)) {
       // 「U = 利用者」「U=利用者 A=受付」: 短い名前と表示名を = で結んで参加者を宣言する（jp_uml の拡張）
       for (const a of t.matchAll(ALIAS_ONE)) touch(a[1], ln).label = labelText(a[2] != null ? a[2] : a[3]);
+    } else if ((m = HEAD_COLOR_LINE.exec(t))) {
+      // 「赤: #」: 見出しが # のメモを赤に（# の数ごとに指定できる）
+      const lv = m[2].length; (model.headClasses[lv] = model.headClasses[lv] || []).push(m[1]);
     } else if ((/^(classDef|class|style)\b/.test(word) || COLOR_LINE.test(t)) && parseStyleLine(t, ln, model)) {
       // 拡張: シーケンス図でも classDef / class / style で色を付けられる
     } else {
@@ -1189,15 +1203,18 @@ function parseSeq(lines, h, fm, warnings) {
   if (stack.length) throw new JpUmlError(0, `${stack[stack.length - 1].kind || 'box'} を閉じる end がありません`);
   // 「縦線」は全部の縦線（生存線）をまとめて指す名前（同じ名前の参加者がいればそちらを優先）
   const isLife = (t) => LIFE_WORDS.includes(t) && !model.parts.has(t);
+  const isBlock = (t) => BLOCK_WORDS.includes(t) && !model.parts.has(t);
   const lifeClasses = []; let lifeOwn = null; let lifeLn = 0;
+  model.blockClasses = []; model.blockOwn = null;
   for (const a of model.classAssign) {
     for (const t of a.targets) {
-      if (isLife(t)) { lifeClasses.push(a.cls); lifeLn = a.ln; } else if (model.parts.has(t)) model.parts.get(t).classes.push(a.cls);
+      if (isLife(t)) { lifeClasses.push(a.cls); lifeLn = a.ln; } else if (isBlock(t)) model.blockClasses.push(a.cls); else if (model.parts.has(t)) model.parts.get(t).classes.push(a.cls);
       else warnings.push(`${a.ln}行目: class の対象「${t}」が見つかりません`);
     }
   }
   for (const s of model.styles) {
     if (isLife(s.target)) { lifeOwn = Object.assign(lifeOwn || {}, s.st); lifeLn = s.ln; continue; }
+    if (isBlock(s.target)) { model.blockOwn = Object.assign(model.blockOwn || {}, s.st); continue; }
     const p = model.parts.get(s.target);
     if (p) Object.assign(p.style, s.st); else warnings.push(`${s.ln}行目: style の対象「${s.target}」が見つかりません`);
   }
@@ -2701,9 +2718,21 @@ function renderSeq(model, measure) {
     }
     if (e.type === 'note') {
       const cs = e.who.map((w) => col.get(w));
-      return { ...e, c0: Math.min(...cs), c1: Math.max(...cs), tb: textBlock(e.text, wrap, measure), st: resolveStyle(model, e.classes, null, e.line, warnings) };
+      const lv = (e.levels || []).find((x) => x > 0) || 0;
+      const st = resolveStyle(model, [...(lv ? model.headClasses[lv] || [] : []), ...e.classes], null, e.line, warnings);
+      let tb = textBlock(e.text, wrap, measure);
+      if (lv) {
+        // 見出しのあるメモ: 行ごとに大きさを変えて並べる（# は大きく太字、## はやや大きく…）
+        const rows = e.text.split('\n').map((t, i) => {
+          const L = e.levels[i] || 0; const fs = L === 1 ? FS + 4 : L === 2 ? FS + 2 : L >= 3 ? FS + 1 : FS;
+          return { L, fs, tb: textBlock(t, wrap, (x) => measure(x) * (L ? 1.08 : 1), fs) };
+        });
+        tb = { lines: [], rows, w: Math.max(...rows.map((r) => r.tb.w)), h: rows.reduce((a, r) => a + r.tb.h + (r.L ? 4 : 0), 0) };
+      }
+      return { ...e, c0: Math.min(...cs), c1: Math.max(...cs), tb, st };
     }
-    if (e.type === 'start' || e.type === 'else') return { ...e, tb: e.text ? textBlock(`[${e.text}]`, wrap, measure) : null };
+    if (e.type === 'start') return { ...e, tb: e.text ? textBlock(`[${e.text}]`, wrap, measure) : null, st: e.kind === 'rect' ? {} : resolveStyle(model, [...(model.blockClasses || []), ...(e.classes || [])], model.blockOwn, e.line, warnings) };
+    if (e.type === 'else') return { ...e, tb: e.text ? textBlock(`[${e.text}]`, wrap, measure) : null };
     if (e.type === 'activate' || e.type === 'deactivate') return { ...e, p: col.get(e.who) };
     return { ...e };
   });
@@ -2795,7 +2824,15 @@ function renderSeq(model, measure) {
       else { w = Math.max(e.tb.w + 20, e.c0 === e.c1 ? 60 : X[e.c1] - X[e.c0] + 40); x0 = (X[e.c0] + X[e.c1]) / 2 - w / 2; }
       // メモの色は半透明なので、下に背景色の四角を敷いて、後ろの縦線や矢印が透けないようにする
       front.push(`<rect class="jp-uml-label-mask" x="${f1(x0)}" y="${f1(top)}" width="${f1(w)}" height="${f1(h)}" rx="3"/><rect class="jp-uml-note" x="${f1(x0)}" y="${f1(top)}" width="${f1(w)}" height="${f1(h)}" rx="3"${styleAttr({ fill: st.fill, stroke: st.stroke })}/>`
-        + textSvg(e.tb.lines, x0 + w / 2, top + h / 2, st));
+        + (e.tb.rows ? (() => {
+          let yy = top + 6; let out = '';
+          for (const r of e.tb.rows) {
+            if (r.L) yy += 2;
+            out += textSvg(r.tb.lines, x0 + w / 2, yy + r.tb.h / 2, { ...st, fontSize: r.fs, bold: r.L > 0 || st.bold, text: r.L ? st.stroke || st.text : st.text });
+            yy += r.tb.h + (r.L ? 2 : 0);
+          }
+          return out;
+        })() : textSvg(e.tb.lines, x0 + w / 2, top + h / 2, st)));
       addExtent(x0, x0 + w); grow(x0, x0 + w);
       y = top + h + 12;
     } else if (e.type === 'activate') {
@@ -2805,7 +2842,7 @@ function renderSeq(model, measure) {
     } else if (e.type === 'start') {
       y += 6;
       const tagW = e.kind === 'rect' ? 0 : measure(e.kind) + 16;
-      const b = { kind: e.kind, color: e.color, y0: y, l: Infinity, r: -Infinity, tagW, tb: e.tb, seps: [] };
+      const b = { kind: e.kind, color: e.color, y0: y, l: Infinity, r: -Infinity, tagW, tb: e.tb, seps: [], st: e.st || {} };
       stack.push(b); blocks.push(b);
       y += e.kind === 'rect' ? 8 : Math.max(22, e.tb ? e.tb.h + 6 : 0) + 8;
     } else if (e.type === 'else') {
@@ -2848,12 +2885,14 @@ function renderSeq(model, measure) {
     }
     // 枠と区切り線は生存線の上、文字（loop・alt などの札と条件）は活性化の帯よりも上に描き、
     // 文字の後ろには背景色の下地を敷いて、縦線が文字を横切らないようにする
-    let s = `<rect class="jp-uml-block" x="${f1(b.l)}" y="${f1(b.y0)}" width="${f1(b.r - b.l)}" height="${f1(b.y1 - b.y0)}" rx="3"/>`;
-    for (const sp of b.seps) s += `<line class="jp-uml-block-sep" x1="${f1(b.l)}" y1="${f1(sp.y)}" x2="${f1(b.r)}" y2="${f1(sp.y)}"/>`;
+    // 枠の色（「赤: 枠」や行末の :::赤）。札は枠の色の薄い塗り、文字は文字色の指定か枠の色
+    const bs = b.st || {};
+    let s = `<rect class="jp-uml-block" x="${f1(b.l)}" y="${f1(b.y0)}" width="${f1(b.r - b.l)}" height="${f1(b.y1 - b.y0)}" rx="3"${styleAttr({ stroke: bs.stroke, 'stroke-width': bs.width, 'stroke-dasharray': dashOf(bs, '6 4') })}/>`;
+    for (const sp of b.seps) s += `<line class="jp-uml-block-sep" x1="${f1(b.l)}" y1="${f1(sp.y)}" x2="${f1(b.r)}" y2="${f1(sp.y)}"${styleAttr({ stroke: bs.stroke })}/>`;
     parts.unshift(s);
     const under = (x0, y0, tb) => `<rect class="jp-uml-label-mask" x="${f1(x0 - 3)}" y="${f1(y0)}" width="${f1(tb.w + 6)}" height="${f1(tb.h)}" rx="2"/>`;
-    let t = `<path class="jp-uml-block-tag" d="M${f1(b.l)},${f1(b.y0)} h${f1(b.tagW)} v14 l-6,6 H${f1(b.l)} Z"/>`;
-    t += `<text class="jp-uml-text jp-uml-block-kind" x="${f1(b.l + 7)}" y="${f1(b.y0 + 10 + (FS - 2) * 0.36)}">${esc(b.kind)}</text>`;
+    let t = `<path class="jp-uml-block-tag" d="M${f1(b.l)},${f1(b.y0)} h${f1(b.tagW)} v14 l-6,6 H${f1(b.l)} Z"${styleAttr({ fill: bs.fill, stroke: bs.stroke, 'stroke-width': bs.width })}/>`;
+    t += `<text class="jp-uml-text jp-uml-block-kind" x="${f1(b.l + 7)}" y="${f1(b.y0 + 10 + (FS - 2) * 0.36)}"${styleAttr({ fill: bs.text })}>${esc(b.kind)}</text>`;
     if (b.tb) t += under(b.l + b.tagW + 8, b.y0 + 4, b.tb) + textSvg(b.tb.lines, b.l + b.tagW + 8, b.y0 + 4 + b.tb.h / 2, null, 'start');
     for (const sp of b.seps) if (sp.tb) t += under(b.l + 8, sp.y + 4, sp.tb) + textSvg(sp.tb.lines, b.l + 8, sp.y + 4 + sp.tb.h / 2, null, 'start');
     blockText.push(t);
