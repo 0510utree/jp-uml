@@ -14,7 +14,7 @@
 let obsidian = null;
 try { obsidian = require('obsidian'); } catch (_) { /* Node から使うとき */ }
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const FS = 14;                   // 文字サイズ(px)
 const LH = Math.round(FS * 1.4); // 行の高さ
 
@@ -1189,6 +1189,11 @@ function parseSeq(lines, h, fm, warnings) {
     } else if (ALIAS_LINE.test(t)) {
       // 「U = 利用者」「U=利用者 A=受付」: 短い名前と表示名を = で結んで参加者を宣言する（jp_uml の拡張）
       for (const a of t.matchAll(ALIAS_ONE)) touch(a[1], ln).label = labelText(a[2] != null ? a[2] : a[3]);
+    } else if ((m = /^(\S+?)\s*[:：]\s*([\p{L}\p{N}_-]+)$/u.exec(t)) && !model.parts.has(m[1])
+      && ((BLOCK_START.includes(m[1]) && m[1] !== 'rect') || BLOCK_WORDS.includes(m[1]) || LIFE_WORDS.includes(m[1]) || /^#{1,6}$/.test(m[1]))) {
+      // 「alt: 赤」「枠: 赤」「#: 赤」のように、対象を先に書く書き方（「赤: alt」と同じ意味）
+      if (m[1][0] === '#') (model.headClasses[m[1].length] = model.headClasses[m[1].length] || []).push(m[2]);
+      else model.classAssign.push({ targets: [m[1]], cls: m[2], ln });
     } else if ((m = HEAD_COLOR_LINE.exec(t))) {
       // 「赤: #」: 見出しが # のメモを赤に（# の数ごとに指定できる）
       const lv = m[2].length; (model.headClasses[lv] = model.headClasses[lv] || []).push(m[1]);
@@ -1204,17 +1209,21 @@ function parseSeq(lines, h, fm, warnings) {
   // 「縦線」は全部の縦線（生存線）をまとめて指す名前（同じ名前の参加者がいればそちらを優先）
   const isLife = (t) => LIFE_WORDS.includes(t) && !model.parts.has(t);
   const isBlock = (t) => BLOCK_WORDS.includes(t) && !model.parts.has(t);
+  const isKind = (t) => BLOCK_START.includes(t) && t !== 'rect' && !model.parts.has(t);
+  model.kindClasses = {}; model.kindOwn = {};
   const lifeClasses = []; let lifeOwn = null; let lifeLn = 0;
   model.blockClasses = []; model.blockOwn = null;
   for (const a of model.classAssign) {
     for (const t of a.targets) {
-      if (isLife(t)) { lifeClasses.push(a.cls); lifeLn = a.ln; } else if (isBlock(t)) model.blockClasses.push(a.cls); else if (model.parts.has(t)) model.parts.get(t).classes.push(a.cls);
+      if (isLife(t)) { lifeClasses.push(a.cls); lifeLn = a.ln; } else if (isBlock(t)) model.blockClasses.push(a.cls);
+      else if (isKind(t)) (model.kindClasses[t] = model.kindClasses[t] || []).push(a.cls); else if (model.parts.has(t)) model.parts.get(t).classes.push(a.cls);
       else warnings.push(`${a.ln}行目: class の対象「${t}」が見つかりません`);
     }
   }
   for (const s of model.styles) {
     if (isLife(s.target)) { lifeOwn = Object.assign(lifeOwn || {}, s.st); lifeLn = s.ln; continue; }
     if (isBlock(s.target)) { model.blockOwn = Object.assign(model.blockOwn || {}, s.st); continue; }
+    if (isKind(s.target)) { model.kindOwn[s.target] = Object.assign(model.kindOwn[s.target] || {}, s.st); continue; }
     const p = model.parts.get(s.target);
     if (p) Object.assign(p.style, s.st); else warnings.push(`${s.ln}行目: style の対象「${s.target}」が見つかりません`);
   }
@@ -2731,7 +2740,14 @@ function renderSeq(model, measure) {
       }
       return { ...e, c0: Math.min(...cs), c1: Math.max(...cs), tb, st };
     }
-    if (e.type === 'start') return { ...e, tb: e.text ? textBlock(`[${e.text}]`, wrap, measure) : null, st: e.kind === 'rect' ? {} : resolveStyle(model, [...(model.blockClasses || []), ...(e.classes || [])], model.blockOwn, e.line, warnings) };
+    if (e.type === 'start') {
+      // 枠の色の優先順位: 行に直接書いた :::色 ＞ 種類ごとの指定（alt: 赤）＞ 全部の枠の指定（枠: 赤）
+      const st = e.kind === 'rect' ? {} : Object.assign({},
+        resolveStyle(model, model.blockClasses || [], model.blockOwn, e.line, warnings),
+        resolveStyle(model, (model.kindClasses || {})[e.kind] || [], (model.kindOwn || {})[e.kind], e.line, warnings),
+        resolveStyle(model, e.classes || [], null, e.line, warnings));
+      return { ...e, tb: e.text ? textBlock(`[${e.text}]`, wrap, measure) : null, st };
+    }
     if (e.type === 'else') return { ...e, tb: e.text ? textBlock(`[${e.text}]`, wrap, measure) : null };
     if (e.type === 'activate' || e.type === 'deactivate') return { ...e, p: col.get(e.who) };
     return { ...e };

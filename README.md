@@ -164,8 +164,8 @@ Mermaid styling also works: `classDef`, `class`, `A:::name`, `style`, `linkStyle
 - `autonumber`, `title`, `Note right of A: text`, `Note over A,B: text`.
 - **Blocks:** `loop`, `alt` / `else`, `opt`, `par` / `and`, `critical` / `option`, `break`, `rect rgb(200, 230, 255)`, `box`. Each one ends with `end`.
 - **Colors:** coloring a participant (`red: A`) also colors its lifeline. Use `blue: lifeline` to color every lifeline at once.
-- **Block frame colors:** add a color to the end of a block line (`alt Success :::green`), or color every block frame at once with `red: block`.
-- **Note headings:** start a line of a note with `#`, `##`, `###` (as in Markdown) to make it a heading. Use `<br>` for line breaks: `Note over A,B: # Important<br>Check this first`. Color notes by heading level with lines like `red: #` and `blue: ##`.
+- **Block frame colors:** add a color to the end of a block line (`alt Success :::green`), color every block of one kind with `alt: red` (or `red: alt`), or color every block frame with `block: red` (or `red: block`). A color written on the block line wins over a color for its kind, which wins over a color for all blocks.
+- **Note headings:** start a line of a note with `#`, `##`, `###` (as in Markdown) to make it a heading. Use `<br>` for line breaks: `Note over A,B: # Important<br>Check this first`. Color notes by heading level with lines like `red: #` and `blue: ##` (or `#: red`).
 
 ### Class diagrams
 
