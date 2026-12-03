@@ -14,7 +14,7 @@
 let obsidian = null;
 try { obsidian = require('obsidian'); } catch (_) { /* Node から使うとき */ }
 
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 const FS = 14;                   // 文字サイズ(px)
 const LH = Math.round(FS * 1.4); // 行の高さ
 
@@ -3020,23 +3020,61 @@ if (obsidian) {
 
   // 画面の色（Obsidian のテーマ）をそのまま埋め込んで、単独で開ける SVG にする
   const THEME_VAR_NAMES = ['bg', 'block', 'life', 'cluster-fill', 'cluster-stroke', 'edge', 'font', 'label-bg', 'node-fill', 'node-stroke', 'note-fill', 'note-stroke', 'text'].map((n) => `--jp-uml-${n}`);
+  // 保存・コピー用の SVG。Excel や Word、PowerPoint などは CSS の変数（var(--…)）や <style> の多くを読まないため、
+  // 画面で実際に使われている色・線・文字の書式を、要素ごとの属性（fill="…" など）に書き出して、CSS なしで同じ見た目にする
+  const COLOR_RE = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/;
+  const splitColor = (v) => {
+    const m = COLOR_RE.exec(String(v).trim());
+    if (!m) return { c: v, a: 1 };
+    const a = m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return { c: `rgb(${Math.round(+m[1])},${Math.round(+m[2])},${Math.round(+m[3])})`, a };
+  };
+  const PLAIN = ['stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'font-family', 'font-size', 'font-weight', 'font-style'];
+  const SKIP = new Set(['style', 'title', 'desc', 'defs', 'filter', 'fefilter']);
+  const bake = (live, out) => {
+    if (!live || !out || live.nodeType !== 1) return;
+    const tag = live.tagName.toLowerCase();
+    if (SKIP.has(tag)) return;
+    const c = getComputedStyle(live);
+    for (const p of ['fill', 'stroke']) {
+      const v = c.getPropertyValue(p).trim();
+      if (!v) continue;
+      if (v === 'none') { out.setAttribute(p, 'none'); out.removeAttribute(`${p}-opacity`); continue; }
+      const col = splitColor(v); const base = parseFloat(c.getPropertyValue(`${p}-opacity`));
+      const op = (Number.isFinite(base) ? base : 1) * col.a;
+      out.setAttribute(p, col.c);
+      if (op < 0.999) out.setAttribute(`${p}-opacity`, String(+op.toFixed(3))); else out.removeAttribute(`${p}-opacity`);
+    }
+    for (const p of PLAIN) {
+      const v = c.getPropertyValue(p).trim();
+      // 単位 px は外す（古い描画エンジンでも読めるように）
+      if (v && v !== 'none' && v !== 'normal') out.setAttribute(p, p === 'font-family' ? v : v.replace(/(\d)px\b/g, '$1')); else if (p === 'stroke-dasharray') out.removeAttribute(p);
+    }
+    const op = parseFloat(c.opacity);
+    if (Number.isFinite(op) && op < 0.999) out.setAttribute('opacity', String(op));
+    const td = c.getPropertyValue('text-decoration-line').trim();
+    if (td && td !== 'none') out.setAttribute('text-decoration', td);
+    if (tag !== 'svg' || live.parentNode && live.parentNode.namespaceURI === 'http://www.w3.org/2000/svg') { out.removeAttribute('style'); }
+    out.removeAttribute('class');
+    const lc = live.children; const oc = out.children;
+    for (let i = 0; i < lc.length; i++) bake(lc[i], oc[i]);
+  };
   const standaloneSvg = (node) => {
     const cs = getComputedStyle(node);
     const clone = node.cloneNode(true);
-    for (const v of THEME_VAR_NAMES) {
-      const val = cs.getPropertyValue(v).trim();
-      if (val && !clone.style.getPropertyValue(v)) clone.style.setProperty(v, val);
-    }
-    clone.style.removeProperty('max-width');
-    clone.style.removeProperty('height');
-    clone.style.setProperty('background', cs.getPropertyValue('--jp-uml-bg').trim() || '#ffffff');
-    // 背景色を style だけでなく四角でも敷く（style の背景を無視する画像ソフトがあるため）
+    const bg = splitColor(cs.getPropertyValue('--jp-uml-bg').trim() || '#ffffff').c;
+    // 子要素の色や書式を属性に書き出す（ルートの svg 自身は除く）
+    for (let i = 0; i < node.children.length; i++) bake(node.children[i], clone.children[i]);
+    clone.querySelectorAll('style').forEach((el) => el.remove());
+    clone.removeAttribute('style'); clone.removeAttribute('class');
+    clone.setAttribute('style', `background:${bg}`);
+    // 背景色を四角でも敷く（style の背景を無視する画像ソフトがあるため）
     const vb = (clone.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
     if (vb.length === 4 && vb.every(Number.isFinite)) {
       const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       r.setAttribute('x', vb[0]); r.setAttribute('y', vb[1]); r.setAttribute('width', vb[2]); r.setAttribute('height', vb[3]);
-      r.setAttribute('fill', cs.getPropertyValue('--jp-uml-bg').trim() || '#ffffff');
-      const after = [...clone.children].find((c) => !['title', 'desc', 'style', 'defs'].includes(c.tagName.toLowerCase()));
+      r.setAttribute('fill', bg);
+      const after = [...clone.children].find((c) => !['title', 'desc', 'defs'].includes(c.tagName.toLowerCase()));
       clone.insertBefore(r, after || null);
     }
     if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');

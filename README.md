@@ -233,7 +233,7 @@ Hover over a diagram to show two buttons:
 
 (The button labels are currently shown in Japanese.)
 
-Both embed the current theme colors, so the SVG looks the same in other apps.
+Both embed the current theme colors as plain SVG attributes (no CSS), so the SVG looks the same in other apps, including Excel, Word and PowerPoint.
 
 ## Privacy and permissions
 
