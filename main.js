@@ -14,7 +14,7 @@
 let obsidian = null;
 try { obsidian = require('obsidian'); } catch (_) { /* Node から使うとき */ }
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const FS = 14;                   // 文字サイズ(px)
 const LH = Math.round(FS * 1.4); // 行の高さ
 
@@ -2840,20 +2840,23 @@ function renderSeq(model, measure) {
     grow(x0, x1);
   });
   // 囲み（rect は色付きの背景）
+  const blockText = [];
   for (const b of blocks) {
     if (b.kind === 'rect') {
       back.push(`<rect x="${f1(b.l)}" y="${f1(b.y0)}" width="${f1(b.r - b.l)}" height="${f1(b.y1 - b.y0)}" rx="3"${styleAttr({ fill: b.color, 'fill-opacity': 0.6 })}/>`);
       continue;
     }
+    // 枠と区切り線は生存線の上、文字（loop・alt などの札と条件）は活性化の帯よりも上に描き、
+    // 文字の後ろには背景色の下地を敷いて、縦線が文字を横切らないようにする
     let s = `<rect class="jp-uml-block" x="${f1(b.l)}" y="${f1(b.y0)}" width="${f1(b.r - b.l)}" height="${f1(b.y1 - b.y0)}" rx="3"/>`;
-    s += `<path class="jp-uml-block-tag" d="M${f1(b.l)},${f1(b.y0)} h${f1(b.tagW)} v14 l-6,6 H${f1(b.l)} Z"/>`;
-    s += `<text class="jp-uml-text jp-uml-block-kind" x="${f1(b.l + 7)}" y="${f1(b.y0 + 10 + (FS - 2) * 0.36)}">${esc(b.kind)}</text>`;
-    if (b.tb) s += textSvg(b.tb.lines, b.l + b.tagW + 8, b.y0 + 4 + b.tb.h / 2, null, 'start');
-    for (const sp of b.seps) {
-      s += `<line class="jp-uml-block-sep" x1="${f1(b.l)}" y1="${f1(sp.y)}" x2="${f1(b.r)}" y2="${f1(sp.y)}"/>`;
-      if (sp.tb) s += textSvg(sp.tb.lines, b.l + 8, sp.y + 4 + sp.tb.h / 2, null, 'start');
-    }
+    for (const sp of b.seps) s += `<line class="jp-uml-block-sep" x1="${f1(b.l)}" y1="${f1(sp.y)}" x2="${f1(b.r)}" y2="${f1(sp.y)}"/>`;
     parts.unshift(s);
+    const under = (x0, y0, tb) => `<rect class="jp-uml-label-mask" x="${f1(x0 - 3)}" y="${f1(y0)}" width="${f1(tb.w + 6)}" height="${f1(tb.h)}" rx="2"/>`;
+    let t = `<path class="jp-uml-block-tag" d="M${f1(b.l)},${f1(b.y0)} h${f1(b.tagW)} v14 l-6,6 H${f1(b.l)} Z"/>`;
+    t += `<text class="jp-uml-text jp-uml-block-kind" x="${f1(b.l + 7)}" y="${f1(b.y0 + 10 + (FS - 2) * 0.36)}">${esc(b.kind)}</text>`;
+    if (b.tb) t += under(b.l + b.tagW + 8, b.y0 + 4, b.tb) + textSvg(b.tb.lines, b.l + b.tagW + 8, b.y0 + 4 + b.tb.h / 2, null, 'start');
+    for (const sp of b.seps) if (sp.tb) t += under(b.l + 8, sp.y + 4, sp.tb) + textSvg(sp.tb.lines, b.l + 8, sp.y + 4 + sp.tb.h / 2, null, 'start');
+    blockText.push(t);
   }
 
   // 参加者・生存線・活性化
@@ -2873,7 +2876,7 @@ function renderSeq(model, measure) {
   const people = [];
   P.forEach((p, j) => { for (const t of [top0, bottom]) people.push(participantSvg(p, X[j], t, headH)); });
   box.y1 = bottom + headH + (model.boxes.length ? 8 : 0);
-  return wrapSvg(back.join('') + heads.join('') + parts.join('') + barSvg.join('') + front.join('') + people.join(''), box, model);
+  return wrapSvg(back.join('') + heads.join('') + parts.join('') + barSvg.join('') + blockText.join('') + front.join('') + people.join(''), box, model);
 }
 
 function participantSvg(p, x, top, headH) {
