@@ -22,6 +22,8 @@ The plugin has no dependencies: everything runs from a single `main.js`, on desk
 - **Trees to folders and back.** A file tree can create its folders and empty files in your vault, and a folder can be turned into a file tree.
 - **Export.** Each diagram has buttons to save it as an SVG file next to the note, or to copy the SVG to the clipboard.
 
+To have an AI assistant write diagrams for you, give it [AI_CHEATSHEET.md](AI_CHEATSHEET.md) (a compact syntax sheet for AI, in Japanese).
+
 ## Installation
 
 - **From Community plugins:** open *Settings > Community plugins > Browse*, search for "JP UML Diagrams", install it and enable it.
