@@ -1847,7 +1847,7 @@ function nodeSvg(nd, x, y, rough) {
       }
       case 'note': {
         const k = 10;
-        shape = path(`M${F(l)},${F(t)} H${F(r - k)} L${F(r)},${F(t + k)} V${F(b)} H${F(l)} Z`, 'jp-uml-note', sa) + path(`M${F(r - k)},${F(t)} V${F(t + k)} H${F(r)}`, 'jp-uml-note', sa);
+        shape = `<path class="jp-uml-label-mask" d="M${F(l)},${F(t)} H${F(r - k)} L${F(r)},${F(t + k)} V${F(b)} H${F(l)} Z"/>` + path(`M${F(l)},${F(t)} H${F(r - k)} L${F(r)},${F(t + k)} V${F(b)} H${F(l)} Z`, 'jp-uml-note', sa) + path(`M${F(r - k)},${F(t)} V${F(t + k)} H${F(r)}`, 'jp-uml-note', sa);
         break;
       }
       default: shape = rect(2);
@@ -2793,7 +2793,8 @@ function renderSeq(model, measure) {
       if (e.pos === 'right') { w = e.tb.w + 20; x0 = edgeX(e.c1, 1) + 8; }
       else if (e.pos === 'left') { w = e.tb.w + 20; x0 = edgeX(e.c0, -1) - 8 - w; }
       else { w = Math.max(e.tb.w + 20, e.c0 === e.c1 ? 60 : X[e.c1] - X[e.c0] + 40); x0 = (X[e.c0] + X[e.c1]) / 2 - w / 2; }
-      front.push(`<rect class="jp-uml-note" x="${f1(x0)}" y="${f1(top)}" width="${f1(w)}" height="${f1(h)}" rx="3"${styleAttr({ fill: st.fill, stroke: st.stroke })}/>`
+      // メモの色は半透明なので、下に背景色の四角を敷いて、後ろの縦線や矢印が透けないようにする
+      front.push(`<rect class="jp-uml-label-mask" x="${f1(x0)}" y="${f1(top)}" width="${f1(w)}" height="${f1(h)}" rx="3"/><rect class="jp-uml-note" x="${f1(x0)}" y="${f1(top)}" width="${f1(w)}" height="${f1(h)}" rx="3"${styleAttr({ fill: st.fill, stroke: st.stroke })}/>`
         + textSvg(e.tb.lines, x0 + w / 2, top + h / 2, st));
       addExtent(x0, x0 + w); grow(x0, x0 + w);
       y = top + h + 12;
