@@ -17,6 +17,7 @@ The plugin has no dependencies: everything runs from a single `main.js`, on desk
 - **Subgraph directions always apply**, even when nodes inside are connected to nodes outside. Nested subgraphs keep their own directions (tested up to five levels).
 - **Japanese-friendly writing.** Japanese keywords, Japanese color names, short participant aliases, groups written with braces, and line wrapping that respects Japanese punctuation.
 - **Follows your theme.** Colors follow the Obsidian light or dark theme.
+- **Create from a tree.** A file tree can create its folders and empty files in your vault, next to the note.
 - **Export.** Each diagram has buttons to save it as an SVG file next to the note, or to copy the SVG to the clipboard.
 
 ## Installation
@@ -230,6 +231,7 @@ my-app/
 - **Comments:** text after ` # `, ` // ` or ` <- ` is shown as a comment, aligned in a column on the right.
 - **Colors:** put `:::red` at the end of an item line, or write color lines below the tree: `red: src main.ts` (or `src: red`). Color every folder or file with `folder: blue` and `file: gray`, every file with an extension with `.md: purple`, the branch lines with `line: gray`, and the comments with `comment: green`. A target can also be a path such as `src/main.ts`.
 - **Priority:** `style` > `:::color` on the line > color by name > color by extension > color by kind.
+- **Create the folders and files:** the "Create folders and files" button on a file tree creates the folders and empty files under the note's folder. You see the list before anything is created. Existing items are left as they are, nothing is overwritten, and `...` rows are skipped.
 
 ### Configuration
 
