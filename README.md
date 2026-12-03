@@ -2,12 +2,13 @@
 
 A guide in Japanese is available in [README.ja.md](README.ja.md).
 
-Draw flowcharts, sequence diagrams and class diagrams in your Obsidian notes with a ```` ```jp_uml ```` code block.
+Draw flowcharts, sequence diagrams, class diagrams and file trees in your Obsidian notes with a ```` ```jp_uml ```` code block.
 The syntax is based on Mermaid, with extensions that make diagrams easy to write in Japanese.
 The plugin has no dependencies: everything runs from a single `main.js`, on desktop and mobile.
 
 ## Features
 
+- **File trees.** Draw a folder and file structure from an indented list, or paste the output of the `tree` command as is. Folders and files get icons, comments line up in a column, and you can color items by name, by extension or by kind.
 - **Class diagrams.** Classes with attributes and methods, all UML relationship types, cardinality, annotations, generics, namespaces and notes, drawn with the same clean right-angled layout.
 - **Flowcharts and sequence diagrams.** Most Mermaid flowchart syntax works: all v11 node shapes, subgraphs, `classDef` / `style` / `linkStyle`, Markdown strings, icons, images, click links, edge animation, curve styles, themes and the hand-drawn look.
 - **One meaning per arrow.** An arrow means the same thing in every diagram type. For example, `-->` is a solid arrow in sequence diagrams too.
@@ -61,6 +62,7 @@ The first line sets the diagram type.
 | `flowchart RL` | Flowchart, right to left |
 | `sequenceDiagram` | Sequence diagram |
 | `classDiagram` (add `direction LR` for left to right) | Class diagram |
+| `tree` | File tree (folder structure) |
 
 Each keyword also has a Japanese equivalent; see [README.ja.md](README.ja.md).
 
@@ -206,6 +208,28 @@ classDiagram
 - **Namespaces:** `namespace Name { class A ... }`.
 - **Notes:** `note for A "text"` or `note "text"`. Use `\n` for a line break.
 - **Styles:** color lines (`red: A`), `classDef`, `style`, `cssClass "A,B" name`, `class A:::name`. Links: `link A "url"` or `click A href "url"`.
+
+### File trees
+
+````
+```jp_uml
+tree
+my-app/
+  src/            # source code
+    main.ts       # entry point
+    utils.ts
+  public/
+    index.html
+  package.json
+  README.md
+```
+````
+
+- **Nesting:** indentation sets the parent. Any indent width works, and tabs count as four spaces. The output of the `tree` command (with its box-drawing lines) and Markdown lists (`- name`) can be pasted as they are.
+- **Folders:** a name ending with `/` is a folder, and so is any item that has children. `...` draws a muted "more items" row.
+- **Comments:** text after ` # `, ` // ` or ` <- ` is shown as a comment, aligned in a column on the right.
+- **Colors:** put `:::red` at the end of an item line, or write color lines below the tree: `red: src main.ts` (or `src: red`). Color every folder or file with `folder: blue` and `file: gray`, every file with an extension with `.md: purple`, the branch lines with `line: gray`, and the comments with `comment: green`. A target can also be a path such as `src/main.ts`.
+- **Priority:** `style` > `:::color` on the line > color by name > color by extension > color by kind.
 
 ### Configuration
 

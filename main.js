@@ -14,7 +14,7 @@
 let obsidian = null;
 try { obsidian = require('obsidian'); } catch (_) { /* Node から使うとき */ }
 
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const FS = 14;                   // 文字サイズ(px)
 const LH = Math.round(FS * 1.4); // 行の高さ
 
@@ -510,8 +510,9 @@ function parse(src) {
     lines[h] = restOfHead;
     return Object.assign(parseClass(lines, h, dir, fm, warnings), { view: fm.view });
   }
+  if (TREE_WORDS.includes(word)) return Object.assign(parseTree(lines, h, fm, warnings), { view: fm.view });
   if (SEQ_WORDS.includes(word)) { lines[h] = restOfHead; return Object.assign(parseSeq(lines, h, fm, warnings), { view: fm.view }); }
-  throw new JpUmlError(h + 1, `最初の行には図の種類（フロー / シーケンス / クラス図、または flowchart / sequenceDiagram / classDiagram）を書いてください（「${lines[h].trim()}」）`);
+  throw new JpUmlError(h + 1, `最初の行には図の種類（フロー / シーケンス / クラス図 / ツリー、または flowchart / sequenceDiagram / classDiagram / tree）を書いてください（「${lines[h].trim()}」）`);
 }
 
 // { } で囲んだグループ（jp_uml の拡張）を subgraph … end に直す。行番号が変わらないよう、1行の中で書き換える
@@ -700,6 +701,100 @@ function parseClass(lines, h, dir, fm, warnings) {
   model.classAssign = [];
   for (const st of model.styles) { const n = model.nodes.get(st.target); if (n) n.style = Object.assign(n.style || {}, st.st); else warnings.push(`${st.ln}行目: style の対象「${st.target}」が見つかりません`); }
   model.styles = [];
+  return model;
+}
+
+// ================================================================ 解析: ツリー図（ファイル構成図）
+//
+//   ツリー
+//   my-app/
+//     src/            # ソース
+//       main.js :::赤
+//     README.md       ← 説明
+//
+// 字下げで親子を表す（字下げの幅は自由）。tree コマンドの出力（├── └── │）や「- 」の箇条書きもそのまま貼れる。
+// 末尾が / の行と、子のある行はフォルダ。# / // / ← のあとは説明。:::色 で行ごとの色。
+// 下部にまとめて書く色:「赤: src main.js」「src: 赤」「フォルダ: 青」「ファイル: 灰」「.md: 紫」「線: 赤」「説明: 緑」
+const TREE_WORDS = ['tree', 'ツリー', 'ツリー図', 'ファイル構成', 'ファイル構成図', 'フォルダ構成', 'フォルダ構成図', 'ディレクトリ構成', 'ディレクトリ構成図'];
+const TREE_KINDS = {
+  フォルダ: 'folder', フォルダー: 'folder', ディレクトリ: 'folder', folder: 'folder', folders: 'folder', dir: 'folder', dirs: 'folder',
+  ファイル: 'file', file: 'file', files: 'file', 線: 'line', 枝: 'line', line: 'line', lines: 'line',
+  説明: 'note', コメント: 'note', comment: 'note', comments: 'note', note: 'note',
+};
+const TREE_PREFIX = /^[\s│├└─┃┣┗━┠┨┝┕┖┬┼|`+\\-]*/;
+const TREE_MORE = new Set(['...', '…', '⋮', '...', '・・・']);
+function parseTree(lines, h, fm, warnings) {
+  const model = { type: 'tree', title: fm.title, items: [], classDefs: {}, classAssign: [], styles: [], kindClasses: {}, extClasses: {}, warnings };
+  const isColor = (w) => !!(presetOf(w) || ownKey(model.classDefs, w));
+  const kindOf = (w) => ownKey(TREE_KINDS, w) || ownKey(TREE_KINDS, w.toLowerCase());
+  const extOf = (w) => (/^\*?\.[\p{L}\p{N}_-]+$/u.test(w) ? w.replace(/^\*/, '').toLowerCase() : null);
+  // 対象（種類・拡張子・名前）に色を付ける
+  const assign = (target, cls, ln) => {
+    const k = kindOf(target); const ext = extOf(target);
+    if (k) (model.kindClasses[k] = model.kindClasses[k] || []).push(cls);
+    else if (ext) (model.extClasses[ext] = model.extClasses[ext] || []).push(cls);
+    else model.classAssign.push({ targets: [target], cls, ln });
+  };
+  const stack = [];
+  for (let i = h + 1; i < lines.length; i++) {
+    const raw = lines[i]; const t = raw.trim(); const ln = i + 1;
+    if (!t) continue;
+    let m;
+    // スタイルの行
+    if (/^(classDef|class|style)\s/.test(t) && parseStyleLine(t, ln, model)) continue;
+    if ((m = /^([^\s:：]+)\s*[:：]\s*([\p{L}\p{N}_-]+)$/u.exec(t)) && !isColor(m[1]) && isColor(m[2])) { assign(m[1], m[2], ln); continue; } // src: 赤
+    if ((m = /^([\p{L}\p{N}_-]+)\s*[:：]\s*(.+)$/u.exec(t)) && isColor(m[1])) { // 赤: src main.js
+      for (const x of m[2].split(/[\s,、，]+/).filter(Boolean)) assign(x, m[1], ln);
+      continue;
+    }
+    // 項目の行
+    const pre = TREE_PREFIX.exec(raw)[0];
+    let col = 0; for (const c of pre) col += c === '\t' ? 4 : 1;
+    let s = raw.slice(pre.length);
+    const bullet = /^[*•・]\s+/.exec(s); if (bullet) { col += bullet[0].length; s = s.slice(bullet[0].length); }
+    const classes = [];
+    s = s.replace(/\s*:::([\p{L}\p{N}_-]+)/gu, (_, c) => { classes.push(c); return ''; });
+    let comment = null;
+    const cm = /(?:\s+(?:#|\/\/|<--?)|\s*←)\s*(.*)$/.exec(s);
+    if (cm) { comment = cm[1].trim() || null; s = s.slice(0, cm.index); }
+    let name = s.trim();
+    const q = QUOTES[name[0]]; if (q && name.length >= 2 && name.endsWith(q)) name = name.slice(1, -1);
+    let folder = false;
+    if (name.length > 1 && /[/\\]$/.test(name)) { folder = true; name = name.slice(0, -1); }
+    if (!name) { if (comment) throw new JpUmlError(ln, '説明の前に、ファイル名かフォルダ名を書いてください'); continue; }
+    while (stack.length && stack[stack.length - 1].col >= col) stack.pop();
+    const parent = stack.length ? stack[stack.length - 1].item : null;
+    const item = { name, folder, comment, classes, ln, parent, depth: parent ? parent.depth + 1 : 0, children: [], more: TREE_MORE.has(name) };
+    if (parent) parent.children.push(item);
+    model.items.push(item);
+    stack.push({ col, item });
+  }
+  if (!model.items.length) throw new JpUmlError(h + 1, 'ファイルやフォルダが1つもありません（2行目から、字下げで親子を表して書いてください）');
+  const pathOf = (it) => (it.parent ? `${pathOf(it.parent)}/${it.name}` : it.name);
+  for (const it of model.items) { if (it.children.length && !it.more) it.folder = true; it.path = pathOf(it); it.own = {}; }
+  const find = (target) => {
+    const t = target.replace(/[/\\]$/, '');
+    return model.items.filter((it) => !it.more && (it.name === t || it.path === t || it.path.endsWith(`/${t}`) && t.includes('/')));
+  };
+  for (const a of model.classAssign) for (const t of a.targets) {
+    const hit = find(t);
+    if (hit.length) for (const it of hit) it.named = (it.named || []).concat(a.cls);
+    else warnings.push(`${a.ln}行目: 「${t}」が見つかりません`);
+  }
+  for (const st of model.styles) {
+    const hit = find(st.target);
+    if (hit.length) for (const it of hit) Object.assign(it.own, st.st);
+    else warnings.push(`${st.ln}行目: style の対象「${st.target}」が見つかりません`);
+  }
+  // 色の優先順位: 種類（フォルダ / ファイル） < 拡張子 < 名前でまとめて指定 < 行に直接書いた :::色 < style
+  for (const it of model.items) {
+    const ext = !it.folder && /(\.[^.]+)$/.exec(it.name);
+    const cls = [...(model.kindClasses[it.folder ? 'folder' : 'file'] || []), ...(ext && model.extClasses[ext[1].toLowerCase()] || []), ...(it.named || []), ...it.classes];
+    it.st = it.more ? {} : resolveStyle(model, cls, it.own, it.ln, warnings);
+  }
+  model.lineSt = resolveStyle(model, model.kindClasses.line || [], null, 0, warnings);
+  model.noteSt = resolveStyle(model, model.kindClasses.note || [], null, 0, warnings);
+  model.classAssign = []; model.styles = [];
   return model;
 }
 
@@ -2948,6 +3043,57 @@ function participantSvg(p, x, top, headH) {
   return `<rect class="jp-uml-node" x="${f1(x - p.w / 2)}" y="${f1(top)}" width="${f1(p.w)}" height="${f1(headH)}" rx="3"${sa}/>${textSvg(p.lines, x, top + headH / 2, st)}`;
 }
 
+// ================================================================ 描画: ツリー図
+
+function renderTree(model, measure) {
+  const ROW = 26; const IND = 22; const IC = 16; const GAP = 6;
+  const items = model.items;
+  const out = []; const lines = []; const notes = [];
+  const ls = model.lineSt || {}; const ns = model.noteSt || {};
+  items.forEach((it, r) => {
+    it.x = it.depth * IND; it.y = r * ROW + ROW / 2;
+    it.tx = it.more ? it.x + 2 : it.x + IC + GAP;
+    it.tw = measure(it.name) * (it.folder ? 1.06 : 1);
+  });
+  const nameEnd = Math.max(...items.map((it) => it.tx + it.tw));
+  const noteX = nameEnd + 28;
+  // 枝: 親のアイコンの真下から、子の行まで縦に下ろし、横に曲げる
+  for (const p of items) {
+    if (!p.children.length) continue;
+    const cx = p.x + IC / 2; const last = p.children[p.children.length - 1];
+    let d = `M${f1(cx)},${f1(p.y + IC / 2 + 1)} V${f1(last.y - 4)} Q${f1(cx)},${f1(last.y)} ${f1(cx + 4)},${f1(last.y)} H${f1(last.x - 3)}`;
+    for (const c of p.children) if (c !== last) d += ` M${f1(cx)},${f1(c.y)} H${f1(c.x - 3)}`;
+    lines.push(`<path class="jp-uml-tree-line" d="${d}"${styleAttr({ stroke: ls.stroke, 'stroke-width': ls.width, 'stroke-dasharray': dashOf(ls, '4 3') })}/>`);
+  }
+  for (const it of items) {
+    const st = it.st || {};
+    const color = st.text && !/^#fff(fff)?$/i.test(st.text) ? st.text : st.stroke;
+    if (it.more) {
+      out.push(`<text class="jp-uml-tree-more" x="${f1(it.tx)}" y="${f1(it.y + BASE)}">${esc(it.name)}</text>`);
+    } else {
+      const x = it.x; const y = it.y;
+      const sa = styleAttr({ fill: st.fill, stroke: st.stroke, 'stroke-width': st.width });
+      if (it.folder) {
+        const y0 = y - 6.5;
+        out.push(`<path class="jp-uml-tree-folder" d="M${f1(x + 0.5)},${f1(y0 + 1.5)} a1,1 0 0 1 1,-1 h4.2 l1.6,1.8 h7.7 a1,1 0 0 1 1,1 v9.7 a1,1 0 0 1 -1,1 h-13.5 a1,1 0 0 1 -1,-1 Z"${sa}/>`
+          + `<path class="jp-uml-tree-folder-lip" d="M${f1(x + 0.5)},${f1(y0 + 4.3)} H${f1(x + 15.5)}"${st.stroke ? styleAttr({ stroke: st.stroke }) : ''}/>`);
+      } else {
+        out.push(`<path class="jp-uml-tree-file" d="M${f1(x + 2.5)},${f1(y - 7.5)} h7 l4,4 v11 h-11 Z M${f1(x + 9.5)},${f1(y - 7.5)} v4 h4"${sa}/>`);
+      }
+      out.push(textSvg([it.name], it.tx, y, { text: color, bold: it.folder || st.bold, italic: st.italic, deco: st.deco }, 'start'));
+    }
+    if (it.comment) {
+      lines.push(`<path class="jp-uml-tree-leader" d="M${f1(it.tx + it.tw + 6)},${f1(it.y)} H${f1(noteX - 6)}"/>`);
+      const lt = labelText(it.comment).split('\n');
+      it.nw = measure(plainText(lt[0]));
+      notes.push(`<g class="jp-uml-tree-note">${textSvg(lt.slice(0, 1), noteX, it.y, { text: ns.text || ns.stroke, bold: ns.bold, italic: ns.italic }, 'start')}</g>`);
+    }
+  }
+  const noteEnd = Math.max(0, ...items.filter((it) => it.comment).map((it) => noteX + it.nw));
+  const box = { x0: 0, y0: 0, x1: Math.max(nameEnd, noteEnd), y1: items.length * ROW };
+  return wrapSvg(lines.join('') + out.join('') + notes.join(''), box, model);
+}
+
 // ================================================================ 仕上げ
 
 const SVG_STYLE = `
@@ -2979,6 +3125,13 @@ const SVG_STYLE = `
 .jp-uml-svg .jp-uml-block{fill:none;stroke:var(--jp-uml-block,#9aa2b1);stroke-width:1.2}
 .jp-uml-svg .jp-uml-block-tag{fill:var(--jp-uml-node-fill,#f2f4f8);stroke:var(--jp-uml-block,#9aa2b1);stroke-width:1.2}
 .jp-uml-svg .jp-uml-block-kind{font-size:${FS - 2}px;font-weight:bold}
+.jp-uml-svg .jp-uml-tree-line{fill:none;stroke:var(--jp-uml-edge,#6b7280);stroke-width:1.2}
+.jp-uml-svg .jp-uml-tree-leader{fill:none;stroke:var(--jp-uml-edge,#6b7280);stroke-width:1;stroke-dasharray:1 3;opacity:.45}
+.jp-uml-svg .jp-uml-tree-folder{fill:var(--jp-uml-folder-fill,#f5c84c);stroke:var(--jp-uml-folder-stroke,#c99400);stroke-width:1.1;stroke-linejoin:round}
+.jp-uml-svg .jp-uml-tree-folder-lip{fill:none;stroke:var(--jp-uml-folder-stroke,#c99400);stroke-width:1.1}
+.jp-uml-svg .jp-uml-tree-file{fill:var(--jp-uml-bg,#fff);stroke:var(--jp-uml-node-stroke,#7b8494);stroke-width:1.1;stroke-linejoin:round}
+.jp-uml-svg .jp-uml-tree-more{fill:var(--jp-uml-edge,#6b7280)}
+.jp-uml-svg .jp-uml-tree-note .jp-uml-text{fill:var(--jp-uml-edge,#6b7280)}
 .jp-uml-svg .jp-uml-block-sep{stroke:var(--jp-uml-block,#9aa2b1);stroke-dasharray:5 4}
 `.replace(/\n/g, '');
 
@@ -3015,7 +3168,7 @@ function render(src, options = {}) {
   const measure = options.measure || estimateWidth;
   CTX.measure = measure; CTX.icon = options.icon || null; CTX.missing = new Set();
   const model = parse(src);
-  const svg = model.type === 'flow' ? renderFlow(model, measure) : renderSeq(model, measure);
+  const svg = model.type === 'flow' ? renderFlow(model, measure) : model.type === 'tree' ? renderTree(model, measure) : renderSeq(model, measure);
   const warnings = [...model.warnings];
   if (CTX.missing.size) warnings.push(`アイコン ${[...CTX.missing].join('、')} が見つかりません${CTX.icon ? '' : '（アイコンは Obsidian の中でだけ表示します）'}`);
   return { svg, warnings: [...new Set(warnings)] };
