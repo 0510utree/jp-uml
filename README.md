@@ -2,7 +2,7 @@
 
 A guide in Japanese is available in [README.ja.md](README.ja.md).
 
-Draw flowcharts, sequence diagrams, class diagrams, state diagrams, ER diagrams, file trees, mind maps and Gantt charts in your Obsidian notes with a ```` ```jp_uml ```` code block.
+Draw flowcharts, sequence diagrams, class diagrams, state diagrams, ER diagrams, file trees, mind maps, Gantt charts, pie charts and timelines in your Obsidian notes with a ```` ```jp_uml ```` code block.
 The syntax is based on Mermaid, with extensions that make diagrams easy to write in Japanese.
 The plugin has no dependencies: everything runs from a single `main.js`, on desktop and mobile.
 
@@ -20,6 +20,7 @@ The plugin has no dependencies: everything runs from a single `main.js`, on desk
 - **Japanese-friendly writing.** Japanese keywords, Japanese color names, short participant aliases, groups written with braces, and line wrapping that respects Japanese punctuation.
 - **Follows your theme.** Colors follow the Obsidian light or dark theme.
 - **Trees to folders and back.** A file tree can create its folders and empty files in your vault, and a folder can be turned into a file tree.
+- **Completion.** Typing inside a ```` ```jp_uml ```` block suggests diagram types, keywords, color names and the names in the diagram.
 - **Export.** Each diagram has buttons to save it as an SVG file next to the note, or to copy the SVG to the clipboard.
 
 To have an AI assistant write diagrams for you, give it [AI_CHEATSHEET.md](AI_CHEATSHEET.md) (a compact syntax sheet for AI, in Japanese).
@@ -72,6 +73,8 @@ The first line sets the diagram type.
 | `erDiagram` | ER diagram |
 | `mindmap` | Mind map |
 | `gantt` | Gantt chart |
+| `pie` | Pie chart |
+| `timeline` | Timeline |
 
 Each keyword also has a Japanese equivalent; see [README.ja.md](README.ja.md).
 
@@ -262,11 +265,12 @@ config:
 ---
 ```
 
-## Saving and copying SVG
+## Saving and copying SVG / PNG
 
-Hover over a diagram to show two buttons:
+Hover over a diagram to show three buttons:
 
 - **Save SVG:** saves the diagram in the same folder as the note. The file is named after the note and the position of the diagram in the note, or after the diagram title when it has one. A file with the same name is overwritten.
+- **Save PNG:** saves a PNG image at twice the size, next to the note.
 - **Copy SVG:** copies the SVG to the clipboard.
 
 (The button labels are currently shown in Japanese.)
