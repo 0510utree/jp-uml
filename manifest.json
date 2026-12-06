@@ -1,9 +1,9 @@
 {
   "id": "jp-uml",
   "name": "JP UML Diagrams",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "minAppVersion": "1.0.0",
-  "description": "Mermaid ベースの記法で、フローチャート・シーケンス図・クラス図・状態遷移図・ER図・ツリー図・マインドマップ・ガントチャートを日本語で書きやすく描きます。Draw flowcharts, sequence, class, state and ER diagrams, file trees, mind maps and Gantt charts with a Mermaid-based syntax that is easy to write in Japanese.",
+  "description": "Mermaid ベースの記法で、フローチャート・シーケンス図・クラス図・状態遷移図・ER図・ツリー図・マインドマップ・ガントチャート・円グラフ・タイムラインを日本語で書きやすく描きます。Draw flowcharts, sequence, class, state and ER diagrams, file trees, mind maps, Gantt charts, pie charts and timelines with a Mermaid-based syntax that is easy to write in Japanese.",
   "author": "ueda_i",
   "authorUrl": "https://github.com/0510utree",
   "isDesktopOnly": false
